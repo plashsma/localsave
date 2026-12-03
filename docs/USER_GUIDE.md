@@ -2,8 +2,8 @@
 
 ## 1. Download and install
 
-1. Open [the v2.8.1 release](https://github.com/plashsma/localsave/releases/tag/v2.8.1).
-2. Expand **Assets** and download **LocalSave-Setup-2.8.1.exe**. Source ZIPs are for developers.
+1. Open [the v2.8.2 release](https://github.com/plashsma/localsave/releases/tag/v2.8.2).
+2. Expand **Assets** and download **LocalSave-Setup-2.8.2.exe**. Source ZIPs are for developers.
 3. Run Setup, read the personal-use license, and complete installation.
 4. Launch LocalSave from the Start menu as your normal Windows user.
 5. If .NET Framework 4.8+ is missing, Setup offers the official Microsoft page;
@@ -14,10 +14,10 @@ The release includes a SHA-256 checksum for detecting an unexpected file change.
 It does not replace a publisher signature. To compare the downloaded EXE:
 
 ```powershell
-Get-FileHash -LiteralPath .\LocalSave-Setup-2.8.1.exe -Algorithm SHA256
+Get-FileHash -LiteralPath .\LocalSave-Setup-2.8.2.exe -Algorithm SHA256
 ```
 
-Compare the result to `LocalSave-Setup-2.8.1.sha256` in the same release.
+Compare the result to `LocalSave-Setup-2.8.2.sha256` in the same release.
 
 ## 2. Prepare your documents
 
@@ -42,7 +42,7 @@ Select **Word**, **Excel**, and/or **PowerPoint**, then click **Apply settings**
 Selecting no apps means no documents will be saved.
 
 Photoshop and Illustrator are also available as opt-in choices.
-Use existing local PSD/PSB and AI projects; see the [Adobe guide](ADOBE.md).
+From 2.8.2, any existing writable local file can be tried using the Adobe app's own Save command. See the [Adobe guide](ADOBE.md).
 
 ### Separate intervals
 
@@ -173,6 +173,7 @@ own enabled services and can run existing document save-event handlers.
 ## Update notices (2.8.0)
 
 Choose **Save settings → Updates...**, then apply. With Windows startup enabled, checks begin 60 seconds after sign-in and occur at most daily. You choose whether to download and install. See [Update notifications](UPDATES.md).
+
 
 
 

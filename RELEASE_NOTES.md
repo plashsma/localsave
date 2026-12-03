@@ -1,9 +1,7 @@
-# LocalSave 2.8.1 — Office detection fix
+# LocalSave 2.8.2 — Adobe saving and update review
 
-- Finds open Word, Excel and PowerPoint documents through their desktop windows as well as the registered Office app.
-- Distinguishes a closed app from a running app whose documents are temporarily unavailable.
-- Keeps pending save warnings while access is incomplete.
+- Photoshop and Illustrator now try their native Save command for existing writable local files regardless of extension. Formats that require Save As or export still need manual action.
+- Check for updates shows the version and release notes before you choose Update or Not now. An approved update downloads and verifies Setup, waits for saves, and installs in place.
+- Fixed the overlap beside Check for updates in Privacy & help.
 
-Exit LocalSave from the tray and run the new Setup. Your settings carry over. This is an unsigned preview. LocalSave users with preview checks enabled can receive an update notification.
-
-Verified the window detection path against a live Word instance. 126 behavior, 23 UI and 10 installer checks passed.
+This is an unsigned preview. Exit LocalSave and run Setup to upgrade from 2.8.1. Settings carry over. 143 behavior tests and 23 UI checks passed. Live Adobe saves and the full in-app update flow still need live verification.

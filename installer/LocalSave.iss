@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "2.8.1"
+  #define AppVersion "2.8.2"
 #endif
 
 [Setup]
@@ -60,6 +60,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 
 [Run]
 Filename: "{app}\LocalSave.exe"; Description: "Launch LocalSave"; Flags: nowait postinstall skipifsilent; Check: CanLaunch
+Filename: "{app}\LocalSave.exe"; Flags: nowait skipifnotsilent; Check: IsInAppUpdate
 
 [Code]
 
@@ -84,6 +85,17 @@ begin
   if not WizardSilent then
     if MsgBox('LocalSave requires .NET Framework 4.8 or later, which was not detected. Open the official Microsoft download page?', mbConfirmation, MB_YESNO) = IDYES then
       ShellExec('open', 'https://support.microsoft.com/en-us/servicing/dotnetframework/2019/10/microsoft-net-framework-4-8-offline-installer-for-windows', '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+function IsInAppUpdate: Boolean;
+var I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/LOCALSAVEUPDATE') = 0 then begin
+      Result := DotNetInstalled;
+      exit;
+    end;
 end;
 
 function CanLaunch: Boolean;

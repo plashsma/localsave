@@ -1,4 +1,4 @@
-# Photoshop and Illustrator saving (2.5 preview)
+# Photoshop and Illustrator saving
 
 LocalSave can attach to a running Windows desktop Photoshop or Illustrator
 instance through its registered COM automation interface. It does not launch
@@ -7,10 +7,9 @@ itself. Adobe's own activation requirements still apply.
 
 ## Enable and verify
 
-1. Exit the previous LocalSave from its tray menu, then run LocalSave 2.8.0.
+1. Exit the previous LocalSave from its tray menu, then run LocalSave 2.8.2.
 2. Open Photoshop or Illustrator normally, at the same privilege level.
-3. Create a disposable test project and save it locally first: **PSD or PSB**
-   for Photoshop, **AI** for Illustrator.
+3. Open a disposable project that already exists in a writable local folder.
 4. In **Save settings**, enable Photoshop and/or Illustrator and click
    **Apply settings**. These options are disabled by default, including after
    importing older settings.
@@ -22,9 +21,7 @@ itself. Adobe's own activation requirements still apply.
 
 ## Boundaries
 
-- Only existing local PSD/PSB and AI files are eligible. JPEG, PNG, TIFF, PDF,
-  EPS, cloud documents, untitled projects, read-only files, redirected paths,
-  and files outside an enabled folder restriction are skipped.
+- LocalSave tries native Save on existing writable local files regardless of extension. The Adobe app decides whether saving back to a given file is supported. Save manually if the app requires Save As, export, or format options. Cloud documents, untitled projects, redirected paths and files outside an enabled folder restriction are skipped.
 - LocalSave invokes the document's normal **Save** method. It does not choose
   export settings, convert formats, use Save As, close documents, or suppress
   app dialogs. A save is counted only when the app reports the document saved.
@@ -42,9 +39,9 @@ itself. Adobe's own activation requirements still apply.
 
 ## Validation status
 
-The 2.8.0 preview passed 121 behavior/settings checks and 23 UI checks. Adobe tests use
+Adobe tests use
 test doubles with Adobe-style properties, including busy errors, save
-confirmation, opt-in migration, format exclusions and read-only handling.
+confirmation, opt-in migration, native Save across file extensions and read-only handling.
 The layout was rendered and reviewed. Live saving has not yet been verified in
 Photoshop or Illustrator, so compatibility remains provisional.
 

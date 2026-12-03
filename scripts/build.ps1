@@ -1,4 +1,4 @@
-param([string]$OutputDirectory = '', [string]$OutputName = 'LocalSave-2.8.1.exe')
+param([string]$OutputDirectory = '', [string]$OutputName = 'LocalSave-2.8.2.exe')
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $source = Join-Path $repoRoot 'src'

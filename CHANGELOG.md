@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.2 preview
+
+- Let Photoshop and Illustrator decide whether native Save works for an existing writable local file, regardless of extension.
+
 ## 2.8.1 preview
 
 - Check Word, Excel and PowerPoint document windows as well as registered Office apps.

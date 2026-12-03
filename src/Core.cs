@@ -335,7 +335,7 @@ internal sealed class SaveWorker {
     }
     internal static int SaveDocument(object file,string app,Preferences p,out string reason,Action<string,bool> observe=null) {
         reason="";
-        if(app=="Photoshop" || app=="Illustrator") return SaveAdobeDocument(file,app,p,out reason,observe);
+        if(app=="Photoshop" || app=="Illustrator") return SaveAdobeDocument(file,p,out reason,observe);
         string directory=Convert.ToString(Required(file,"Path"));
         if(String.IsNullOrWhiteSpace(directory)) {reason="Save new file once first";return -1;}
         if(!Policy.LocalPath(directory)) {reason="Not a local file";return -1;}
@@ -353,7 +353,7 @@ internal sealed class SaveWorker {
         if(observe!=null) observe(path,false);
         return 1;
     }
-    internal static int SaveAdobeDocument(object file,string app,Preferences p,out string reason,Action<string,bool> observe=null) {
+    internal static int SaveAdobeDocument(object file,Preferences p,out string reason,Action<string,bool> observe=null) {
         reason="";
         // Adobe's document model has FullName and Saved, not Office's Path/ReadOnly.
         string path;
@@ -366,9 +366,6 @@ internal sealed class SaveWorker {
         if(!Policy.LocalPath(path)) {reason="Save locally once first";return -1;}
         if(p.LimitFolder && !Policy.Within(path,p.Folder)) {reason="Outside selected folder";return -1;}
         if(!Policy.Allows(path,p)) {reason="Nonlocal or redirected path";return -1;}
-        string extension=System.IO.Path.GetExtension(path);
-        bool supported=app=="Photoshop"?(extension.Equals(".psd",StringComparison.OrdinalIgnoreCase) || extension.Equals(".psb",StringComparison.OrdinalIgnoreCase)):extension.Equals(".ai",StringComparison.OrdinalIgnoreCase);
-        if(!supported) {reason=app=="Photoshop"?"Use a local PSD or PSB file":"Use a local AI file";return -1;}
         if(!File.Exists(path)) {reason="Save local file once first";return -1;}
         if((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0) {reason="Read-only file";return -1;}
         if(Convert.ToBoolean(Required(file,"Saved"))) {if(observe!=null) observe(path,false);return 0;}

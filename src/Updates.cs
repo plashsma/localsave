@@ -2,13 +2,17 @@ using System;
 using System.IO;
 using System.Net;
 using System.Text;
-using System.Collections;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
 internal sealed class UpdateRelease {
     internal Version Version;
     internal string Url;
+    internal string Notes;
+    internal bool Preview;
+    internal string InstallerUrl, InstallerName, Digest;
 }
 internal static class Updates {
     internal const string ReleasesUrl="https://github.com/plashsma/localsave/releases";
@@ -34,9 +38,94 @@ internal static class Updates {
             Version normalized=new Version(version.Major,version.Minor,Math.Max(0,version.Build));
             Version installed=new Version(current.Major,current.Minor,Math.Max(0,current.Build));
             if(normalized<=installed || (best!=null && normalized<=best.Version)) continue;
-            best=new UpdateRelease {Version=normalized,Url=url};
+            object body;
+            string notes=data.TryGetValue("body",out body)?body as string:null;
+            if(notes!=null && notes.Length>12000) notes=notes.Substring(0,12000)+"\n\nMore changes are listed on GitHub.";
+            best=new UpdateRelease {Version=normalized,Url=url,Notes=notes,Preview=(bool)data["prerelease"]};
+            object assets;
+            if(data.TryGetValue("assets",out assets)) FindInstaller(best,tag,assets as object[]);
         }
         return best;
+    }
+    static void FindInstaller(UpdateRelease release,string tag,object[] assets) {
+        if(assets==null) return;
+        string name="LocalSave-Setup-"+release.Version+".exe";
+        string url=ReleasesUrl+"/download/"+tag+"/"+name;
+        foreach(object item in assets) {
+            Dictionary<string,object> asset=item as Dictionary<string,object>;
+            object assetName, download, digest;
+            if(asset==null || !asset.TryGetValue("name",out assetName) || (assetName as string)!=name ||
+                !asset.TryGetValue("browser_download_url",out download) || (download as string)!=url ||
+                !asset.TryGetValue("digest",out digest)) continue;
+            string hash=digest as string;
+            if(hash==null || !Regex.IsMatch(hash,@"\Asha256:[a-fA-F0-9]{64}\z")) continue;
+            release.InstallerName=name;
+            release.InstallerUrl=url;
+            release.Digest=hash.Substring(7);
+            return;
+        }
+    }
+    internal static bool AllowedDownloadRedirect(Uri uri) {
+        return uri!=null && uri.IsAbsoluteUri && uri.Scheme==Uri.UriSchemeHttps && uri.IsDefaultPort &&
+            uri.UserInfo.Length==0 && (uri.Host=="release-assets.githubusercontent.com" ||
+            uri.Host=="objects.githubusercontent.com");
+    }
+    internal static void VerifyInstaller(byte[] bytes,string digest) {
+        using(SHA256 hash=SHA256.Create()) {
+            string actual=BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","");
+            if(!String.Equals(actual,digest,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The installer checksum did not match GitHub.");
+        }
+    }
+    internal static string Download(UpdateRelease release) {
+        const int limit=32*1024*1024;
+        Uri url=new Uri(release.InstallerUrl);
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        for(int redirects=0;redirects<=3;redirects++) {
+            HttpWebRequest request=(HttpWebRequest)WebRequest.Create(url);
+            request.UserAgent="LocalSave-update-download";
+            request.Timeout=15000;
+            request.ReadWriteTimeout=15000;
+            request.AllowAutoRedirect=false;
+            using(HttpWebResponse response=(HttpWebResponse)request.GetResponse()) {
+                int status=(int)response.StatusCode;
+                if(status==301 || status==302 || status==303 || status==307 || status==308) {
+                    Uri next;
+                    if(!Uri.TryCreate(url,response.Headers["Location"],out next) || !AllowedDownloadRedirect(next))
+                        throw new InvalidDataException("Unexpected installer download server.");
+                    url=next;
+                    continue;
+                }
+                if(status!=200 || response.ContentLength>limit)
+                    throw new InvalidDataException("Invalid installer response.");
+                using(Stream stream=response.GetResponseStream()) using(MemoryStream buffer=new MemoryStream()) {
+                    byte[] block=new byte[8192];
+                    int count;
+                    while((count=stream.Read(block,0,block.Length))>0) {
+                        if(buffer.Length+count>limit || timer.Elapsed>TimeSpan.FromMinutes(2))
+                            throw new IOException("Installer download exceeded its size or time limit.");
+                        buffer.Write(block,0,count);
+                    }
+                    byte[] bytes=buffer.ToArray();
+                    VerifyInstaller(bytes,release.Digest);
+                    Store.CheckStorage();
+                    string folder=Path.Combine(Store.DirectoryPath,"Update-"+Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(folder);
+                    string installer=Path.Combine(folder,release.InstallerName);
+                    string temporary=installer+".download";
+                    try {
+                        using(FileStream output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write)) output.Write(bytes,0,bytes.Length);
+                        // Keep Windows' Internet-zone warning behavior for downloaded installers.
+                        File.WriteAllText(temporary+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
+                        File.Move(temporary,installer);
+                        return installer;
+                    } finally {
+                        if(File.Exists(temporary)) File.Delete(temporary);
+                    }
+                }
+            }
+        }
+        throw new IOException("Too many installer download redirects.");
     }
     internal static UpdateRelease Check(Version current,bool previews) {
         // Older compiler target defaults can negotiate obsolete protocols even on Framework 4.8.

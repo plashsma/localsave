@@ -12,8 +12,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyDescription("Local automatic saving for Office, Photoshop and Illustrator")]
 [assembly: AssemblyCompany("PLASHSMA")]
 [assembly: AssemblyCopyright("Created by PLASHSMA")]
-[assembly: AssemblyVersion("2.8.1.0")]
-[assembly: AssemblyFileVersion("2.8.1.0")]
+[assembly: AssemblyVersion("2.8.2.0")]
+[assembly: AssemblyFileVersion("2.8.2.0")]
 
 internal static class Program {
     [STAThread] static int Main(string[] args) {
@@ -37,6 +37,7 @@ internal static class Program {
             }
             return 0;
         }
+        string updateInstaller=null;
         bool owner;
         using(Mutex mutex=new Mutex(true,@"Local\LocalOfficeAutoSave-Native",out owner)) {
             if(!owner) {MessageBox.Show("LocalSave or an earlier version is already running. Open its tray icon, or exit it before starting this version.","LocalSave",MessageBoxButtons.OK,MessageBoxIcon.Information);return 0;}
@@ -48,11 +49,20 @@ internal static class Program {
                 using(MainWindow window=new MainWindow(p,false,Array.IndexOf(args,"--background")>=0)) {
                     if(startupFailed) window.Shown+=delegate {MessageBox.Show(window,"Your saved preferences are loaded, but Windows startup could not be updated. In Save settings, click Apply settings to retry.","Startup needs attention",MessageBoxButtons.OK,MessageBoxIcon.Warning);};
                     Application.Run(window);
+                    updateInstaller=window.UpdateInstaller;
                 }
-                return 0;
             } catch(Exception ex) {MessageBox.Show("LocalSave encountered an error.\r\n\r\n"+ex.Message,"LocalSave",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
             finally {mutex.ReleaseMutex();}
         }
+        if(updateInstaller!=null) {
+            try {
+                Process.Start(new ProcessStartInfo(updateInstaller,"/SILENT /NORESTART /LOCALSAVEUPDATE") {UseShellExecute=true});
+            } catch(Exception ex) {
+                MessageBox.Show("Could not start the update. You can reopen LocalSave from Start.\r\n\r\n"+ex.Message,"LocalSave update");
+                return 1;
+            }
+        }
+        return 0;
     }
 }
 
@@ -244,8 +254,10 @@ internal sealed class MainWindow : Form {
     int WarningSeconds;
     readonly SaveHealth Health=new SaveHealth();
     System.Windows.Forms.Timer HealthTimer,UpdateTimer;
-    bool CheckingUpdate,UpdateNotice,Resetting;
-    string AvailableUpdateUrl;
+    bool CheckingUpdate,UpdateNotice,Resetting,InstallingUpdate,ReviewingUpdate;
+    UpdateRelease AvailableUpdate;
+    internal string UpdateInstaller {get;private set;}
+    GlassButton UpdateButton;
     bool UpdateEnabled,PreviewUpdates;
     CheckBox Word,Excel,PowerPoint,Photoshop,Illustrator,Limit,Startup;
     TextBox Folder;
@@ -275,9 +287,9 @@ internal sealed class MainWindow : Form {
             menu.Items.Add("Check for updates",null,delegate {CheckUpdate(true);});
             menu.Items.Add("Activity log",null,delegate {OpenLog();});menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit",null,delegate {ExitApp();});Tray.ContextMenuStrip=menu;Tray.DoubleClick+=delegate {Reveal();};
-            Tray.BalloonTipClicked+=delegate {if(UpdateNotice && AvailableUpdateUrl!=null) OpenUpdate();else Reveal();};
+            Tray.BalloonTipClicked+=delegate {if(UpdateNotice && AvailableUpdate!=null) OfferUpdate(AvailableUpdate);else Reveal();};
             UpdateTimer=new System.Windows.Forms.Timer {Interval=60000};UpdateTimer.Tick+=delegate {CheckUpdate(false);UpdateTimer.Interval=3600000;};
-            Shown+=delegate {Store.Log("LocalSave 2.8.1 started. No document names or contents are logged.");Worker.Start();UpdateTimer.Start();if(Background) Hide();};
+            Shown+=delegate {Store.Log("LocalSave 2.8.2 started. No document names or contents are logged.");Worker.Start();UpdateTimer.Start();if(Background) Hide();};
             FormClosing+=delegate(object sender,FormClosingEventArgs e) {if(!Quitting && e.CloseReason==CloseReason.UserClosing) {e.Cancel=true;Hide();}};
         }
     }
@@ -350,13 +362,13 @@ internal sealed class MainWindow : Form {
                 if(dialog.ShowDialog(this)==DialogResult.OK) {AppSeconds=dialog.Values;Note.Text="App intervals selected. Click Apply settings to save.";}
         });timing.Height=30;
         Word=Check(apps,"Word",20,42,170,Settings.Word);Excel=Check(apps,"Excel",226,42,170,Settings.Excel);PowerPoint=Check(apps,"PowerPoint",442,42,200,Settings.PowerPoint);
-        Photoshop=Check(apps,"Photoshop",20,78,170,Settings.Photoshop);Illustrator=Check(apps,"Illustrator",226,78,170,Settings.Illustrator);LabelAt(apps,"PSD / PSB and AI files",442,81,220,28,9,Brand.Muted,false);
+        Photoshop=Check(apps,"Photoshop",20,78,170,Settings.Photoshop);Illustrator=Check(apps,"Illustrator",226,78,170,Settings.Illustrator);LabelAt(apps,"Existing local files",442,81,220,28,9,Brand.Muted,false);
         Card scope=new Card(32,412,688,127);page.Controls.Add(scope);Limit=Check(scope,"Only save files inside this folder and its subfolders",20,10,648,Settings.LimitFolder);
         Folder=new TextBox {Left=20,Top=52,Width=523,Text=Settings.Folder,ReadOnly=true,BackColor=Color.White};scope.Controls.Add(Folder);
         ButtonAt(scope,"Browse",554,48,112,false,delegate {
             using(FolderBrowserDialog dialog=new FolderBrowserDialog {Description="Choose the local folder LocalSave can save in.",ShowNewFolderButton=false}) {if(dialog.ShowDialog(this)==DialogResult.OK) {Folder.Text=dialog.SelectedPath;Limit.Checked=true;}}
         });
-        LabelAt(scope,"Save Adobe projects locally once first. Export formats are skipped.",20,96,648,24,9,Brand.Muted,false);
+        LabelAt(scope,"Save Adobe projects locally once first. The Adobe app handles the file format.",20,96,648,24,9,Brand.Muted,false);
         Card launch=new Card(32,549,688,76);page.Controls.Add(launch);Startup=Check(launch,"Start LocalSave when I sign into Windows",20,10,460,!Preview && (StartupState ?? Store.StartupEnabled()));
         ButtonAt(launch,"Updates...",498,10,166,false,delegate {
             using(Form dialog=new Form {Text="LocalSave - Updates",ClientSize=new Size(540,250),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font}) {
@@ -379,13 +391,13 @@ internal sealed class MainWindow : Form {
         Card help=new Card(32,319,688,197);page.Controls.Add(help);
         LabelAt(help,"HOW TO USE IT",20,15,640,22,8,Brand.Teal,true);
         LabelAt(help,"1. Save each new file once to choose its name and location.\r\n2. Leave LocalSave running; close the window to keep it in the tray.\r\n3. Check Overview for successful saves and any app delays.",20,45,645,79,10,Brand.Ink,false);
-        LabelAt(help,"Adobe support is opt-in: existing local PSD/PSB and AI files only. Office discovery also checks document windows. Finish edits and dialogs first. Keep recovery and backups enabled.",20,130,645,61,9,Brand.Muted,false);
+        LabelAt(help,"Adobe support is opt-in: existing writable local files. Office discovery also checks document windows. Finish edits and dialogs first. Keep recovery and backups enabled.",20,130,645,61,9,Brand.Muted,false);
         LabelAt(page,"FREE FOR PERSONAL USE ONLY  /  .NET FRAMEWORK 4.8+",34,534,680,22,8,Brand.Teal,true);
         LabelAt(page,"Install using LocalSave Setup. Remove the app in Windows Settings > Apps > Installed apps. Preferences stay in AppData for reinstalling; Reset preferences clears them. Windows security or organization policy may show warnings or block the app.",34,565,680,73,9,Brand.Muted,false);
         ButtonAt(page,"Reset preferences",32,648,178,false,delegate {Uninstall();});
         ButtonAt(page,"Exit LocalSave",224,648,162,false,delegate {ExitApp();});
-        LinkLabel license=new LinkLabel {Text="Personal-use license",Left=408,Top=649,Width=300,Height=22,BackColor=Color.Transparent};page.Controls.Add(license);
-        LinkLabel updates=new LinkLabel {Text="Check for updates",Left=408,Top=676,Width=160,Height=22,BackColor=Color.Transparent};page.Controls.Add(updates);updates.LinkClicked+=delegate {CheckUpdate(true);};
+        LinkLabel license=new LinkLabel {Text="Personal-use license",Left=408,Top=649,Width=152,Height=22,BackColor=Color.Transparent};page.Controls.Add(license);
+        UpdateButton=ButtonAt(page,"Check for updates",572,648,148,true,delegate {CheckUpdate(true);});
         license.LinkClicked+=delegate {
             using(Stream stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("LocalSave.LICENSE")) {
                 if(stream!=null) using(StreamReader reader=new StreamReader(stream)) {
@@ -395,7 +407,7 @@ internal sealed class MainWindow : Form {
                 }
             }
         };
-        LabelAt(page,"v2.8.1",580,675,160,24,8,Brand.Muted,false);
+        LabelAt(page,"v2.8.2",408,675,128,24,8,Brand.Muted,false);
     }
     internal void SelectPage(int index) {
         for(int i=0;i<3;i++) {Pages[i].Visible=i==index;Navigation[i].Selected=i==index;Navigation[i].BackColor=Brand.Paper;Navigation[i].ForeColor=i==index?Brand.Ink:Brand.Muted;Navigation[i].Invalidate();}
@@ -463,7 +475,7 @@ internal sealed class MainWindow : Form {
         } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Could not open the log");}
     }
     void Uninstall() {
-        if(Preview) return;
+        if(Preview || InstallingUpdate) return;
         if(MessageBox.Show(this,"Reset LocalSave's startup entry, preferences and activity logs?\r\nYour documents and the installed app will remain. Use Windows Settings to uninstall the app.","Reset preferences",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) return;
         Resetting=true;if(UpdateTimer!=null) UpdateTimer.Stop();Worker.Stop();Enabled=false;
         UninstallTimer=new System.Windows.Forms.Timer {Interval=250};int ticks=0;
@@ -476,30 +488,107 @@ internal sealed class MainWindow : Form {
         };
         UninstallTimer.Start();
     }
-    void OpenUpdate() {
-        if(AvailableUpdateUrl==null) return;
-        try {Process.Start(new ProcessStartInfo(AvailableUpdateUrl) {UseShellExecute=true});}
-        catch {MessageBox.Show(this,"Open github.com/plashsma/localsave/releases in your browser.","Download update");}
+    void OfferUpdate(UpdateRelease release) {
+        if(Quitting || Resetting || InstallingUpdate || ReviewingUpdate) return;
+        ReviewingUpdate=true;
+        DialogResult choice;
+        try {choice=ReviewUpdate(release);}
+        finally {ReviewingUpdate=false;}
+        if(choice==DialogResult.Retry) {
+            try {Process.Start(new ProcessStartInfo(release.Url) {UseShellExecute=true});}
+            catch {MessageBox.Show(this,"Could not open the GitHub release page.","LocalSave update");}
+            return;
+        }
+        if(choice!=DialogResult.OK || Quitting || Resetting) return;
+
+        InstallingUpdate=true;
+        UpdateButton.Enabled=false;
+        UpdateButton.Text="Downloading...";
+        ThreadPool.QueueUserWorkItem(delegate {
+            string installer=null;
+            try {installer=Updates.Download(release);}
+            catch(Exception ex) {Store.Log("Update download failed: "+ex.GetType().Name);}
+            if(Quitting || IsDisposed || !IsHandleCreated) return;
+            try {BeginInvoke((Action)delegate {
+                if(Quitting || IsDisposed) return;
+                if(installer==null) {
+                    InstallingUpdate=false;
+                    UpdateButton.Enabled=true;
+                    UpdateButton.Text="Check for updates";
+                    MessageBox.Show(this,"The installer could not be downloaded or verified. Please try again.","Update failed");
+                    return;
+                }
+                WaitForUpdateShutdown(installer);
+            });} catch(InvalidOperationException) {}
+        });
+    }
+    DialogResult ReviewUpdate(UpdateRelease release) {
+        if(!Visible) Reveal();
+        using(Form dialog=new Form {
+            Text="LocalSave update available", ClientSize=new Size(620,450), StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false,
+            ShowInTaskbar=false, Font=Font, AutoScaleMode=AutoScaleMode.Dpi
+        }) {
+            Version installed=Assembly.GetExecutingAssembly().GetName().Version;
+            LabelAt(dialog,"LocalSave "+release.Version+(release.Preview?" (preview)":"")+" is available",
+                20,16,580,32,15,Brand.Ink,true);
+            LabelAt(dialog,"Installed version "+installed.ToString(3)+"   ·   What's changed",20,54,580,25,10,Brand.Muted,false);
+            TextBox notes=new TextBox {
+                Left=20,Top=82,Width=580,Height=250,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
+                Text=String.IsNullOrWhiteSpace(release.Notes)?"The publisher did not include release notes.":
+                    release.Notes.Replace("\r\n","\n").Replace("\n","\r\n")
+            };
+            dialog.Controls.Add(notes);
+            bool canInstall=release.InstallerUrl!=null;
+            LabelAt(dialog,canInstall?"Updating waits for active saves, then restarts LocalSave. Your settings carry over.":
+                "An installer with a GitHub checksum is unavailable for this release.",20,342,580,40,9,Brand.Muted,false);
+            ButtonAt(dialog,"View on GitHub",20,392,155,false,delegate {dialog.DialogResult=DialogResult.Retry;});
+            GlassButton later=ButtonAt(dialog,"Not now",canInstall?338:475,392,125,false,delegate {dialog.DialogResult=DialogResult.Cancel;});
+            if(canInstall) ButtonAt(dialog,"Update",475,392,125,true,delegate {dialog.DialogResult=DialogResult.OK;});
+            dialog.AcceptButton=later;
+            dialog.CancelButton=later;
+            dialog.ActiveControl=later;
+            return dialog.ShowDialog(this);
+        }
+    }
+    void WaitForUpdateShutdown(string installer) {
+        UpdateButton.Text="Finishing saves...";
+        Worker.Stop();
+        // Reuse the shutdown timer used for preference reset. These actions cannot overlap.
+        UninstallTimer=new System.Windows.Forms.Timer {Interval=250};
+        int ticks=0;
+        UninstallTimer.Tick+=delegate {
+            if(!Worker.IsStopped) {
+                if(++ticks==20)
+                    Tray.ShowBalloonTip(10000,"LocalSave update waiting","Finish any active save or close the app's save dialog. LocalSave will continue automatically.",ToolTipIcon.Info);
+                return;
+            }
+            UninstallTimer.Stop();
+            UpdateInstaller=installer;
+            Quitting=true;
+            Close();
+        };
+        UninstallTimer.Start();
     }
     void CheckUpdate(bool manual) {
-        if(Preview || Quitting || Resetting || CheckingUpdate || (!manual && (!Settings.CheckForUpdates || !Updates.Due(Settings.LastUpdateCheckUtc,DateTime.UtcNow)))) return;
-        CheckingUpdate=true;bool previews=Settings.IncludePreviewUpdates;
+        if(Preview || Quitting || Resetting || CheckingUpdate || InstallingUpdate || ReviewingUpdate || (!manual && (!Settings.CheckForUpdates || !Updates.Due(Settings.LastUpdateCheckUtc,DateTime.UtcNow)))) return;
+        CheckingUpdate=true;UpdateButton.Enabled=false;bool previews=Settings.IncludePreviewUpdates;
         ThreadPool.QueueUserWorkItem(delegate {
             UpdateRelease release=null;bool failed=false;
             try {release=Updates.Check(Assembly.GetExecutingAssembly().GetName().Version,previews);} catch {failed=true;}
             if(Quitting || Resetting || IsDisposed || Disposing || !IsHandleCreated) return;
             try {BeginInvoke((Action)delegate {
-                CheckingUpdate=false;if(Quitting || Resetting || IsDisposed) return;
+                CheckingUpdate=false;if(Quitting || Resetting || IsDisposed) return; UpdateButton.Enabled=!InstallingUpdate;
                 Settings.LastUpdateCheckUtc=DateTime.UtcNow.ToString("o");
                 if(previews!=Settings.IncludePreviewUpdates) {release=null;failed=true;}
-                if(!failed) AvailableUpdateUrl=release==null?null:release.Url;
+                if(!failed) AvailableUpdate=release;
                 if(manual) {
                     if(failed) MessageBox.Show(this,"Could not check GitHub. Saving continues normally. Try again when connected.","Update check");
                     else if(release==null) MessageBox.Show(this,"No newer release is available in your selected channel.","LocalSave is up to date");
-                    else if(MessageBox.Show(this,"LocalSave "+release.Version+" is available. Open the release page? Exit LocalSave before running Setup. Your preferences will stay.","Update available",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes) OpenUpdate();
+                    else OfferUpdate(release);
                 } else if(!failed && release!=null && Settings.LastNotifiedVersion!=release.Version.ToString() && Settings.CheckForUpdates && Tray!=null && !Object.ReferenceEquals(Tray.Icon,WarningTrayIcon)) {
                     UpdateNotice=true;Settings.LastNotifiedVersion=release.Version.ToString();
-                    Tray.ShowBalloonTip(10000,"LocalSave update available","Version "+release.Version+" is ready. Click to open the official release page. No automatic installation.",ToolTipIcon.Info);
+                    Tray.ShowBalloonTip(10000,"LocalSave update available","Version "+release.Version+" is ready. Click to review and install the update.",ToolTipIcon.Info);
                 }
                 try {Store.Save(Settings);} catch {Store.Log("Update check preference could not be saved.");}
             });} catch(InvalidOperationException) {}

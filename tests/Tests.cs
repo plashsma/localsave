@@ -233,8 +233,15 @@ internal static class Tests {
         Assert(SaveWorker.SaveDocument(new AdobeDocument {FullName=psb},"Photoshop",p)==1,"Photoshop PSB supported");
         photo=new AdobeDocument {FullName=""};Assert(SaveWorker.SaveDocument(photo,"Photoshop",p)==-1 && photo.Calls==0,"untitled Adobe document skipped");
         photo=new AdobeDocument {FullName="cloud:project.psdc"};Assert(SaveWorker.SaveDocument(photo,"Photoshop",p)==-1 && photo.Calls==0,"Adobe cloud document excluded");
-        photo=new AdobeDocument {FullName=System.IO.Path.Combine(root,"export.jpg")};Assert(SaveWorker.SaveDocument(photo,"Photoshop",p)==-1 && photo.Calls==0,"Photoshop export format skipped");
-        photo=new AdobeDocument {FullName=psd};Assert(SaveWorker.SaveDocument(photo,"Illustrator",p)==-1,"Illustrator non-AI format skipped");
+        foreach(string extension in new string[]{".jpg",".png",".tif",".pdf",".svg",".eps",""}) {
+            string localFile=System.IO.Path.Combine(root,"open-art"+extension);
+            File.WriteAllText(localFile,"test fixture");
+            foreach(string adobeApp in new string[]{"Photoshop","Illustrator"}) {
+                AdobeDocument artwork=new AdobeDocument {FullName=localFile};
+                Assert(SaveWorker.SaveDocument(artwork,adobeApp,p)==1 && artwork.Calls==1,
+                    adobeApp+" delegates native Save for "+(extension==""?"extensionless file":extension));
+            }
+        }
         photo=new AdobeDocument {FullName=System.IO.Path.Combine(root,"missing.psd")};Assert(SaveWorker.SaveDocument(photo,"Photoshop",p)==-1 && photo.Calls==0,"missing Adobe file never invokes Save As");
         photo=new AdobeDocument {FullName=psd};File.SetAttributes(psd,FileAttributes.ReadOnly);
         try {Assert(SaveWorker.SaveDocument(photo,"Photoshop",p)==-1 && photo.Calls==0,"read-only Adobe file skipped");} finally {File.SetAttributes(psd,FileAttributes.Normal);}
@@ -278,6 +285,19 @@ internal static class Tests {
         Assert(Updates.Parse(releases.Replace("\"draft\":false","\"draft\":true"),new Version(2,8,0),true)==null,"draft releases never notify");
         Reject(delegate {Updates.Parse(new string('x',524289),new Version(2,8,0),true);},"oversized update response rejected");
         Reject(delegate {Updates.Parse("{}",new Version(2,8,0),true);},"unexpected update response rejected");
+        string withNotes=releases.Replace("\"prerelease\":true}","\"prerelease\":true,\"body\":\"Fix Office detection\"}");
+        UpdateRelease found=Updates.Parse(withNotes,new Version(2,8,2),true);
+        Assert(found.Preview && found.Notes=="Fix Office detection","update prompt receives notes for the selected release");
+        string digest=new string('a',64);
+        string asset=",\"assets\":[{\"name\":\"LocalSave-Setup-2.9.0.exe\",\"browser_download_url\":\"https://github.com/plashsma/localsave/releases/download/v2.9.0/LocalSave-Setup-2.9.0.exe\",\"digest\":\"sha256:"+digest+"\"}]";
+        string downloadable=releases.Replace("\"prerelease\":true}","\"prerelease\":true"+asset+"}");
+        Assert(Updates.Parse(downloadable,new Version(2,8,2),true).Digest==digest,"direct update requires the official installer asset and digest");
+        Assert(Updates.Parse(downloadable.Replace("/releases/download/","/other/"),new Version(2,8,2),true).InstallerUrl==null,"unrecognized download path is rejected");
+        Assert(Updates.AllowedDownloadRedirect(new Uri("https://release-assets.githubusercontent.com/file")) &&
+            !Updates.AllowedDownloadRedirect(new Uri("https://release-assets.githubusercontent.com.example.com/file")) &&
+            !Updates.AllowedDownloadRedirect(new Uri("http://release-assets.githubusercontent.com/file")),"download redirects are limited to GitHub asset servers over HTTPS");
+        Updates.VerifyInstaller(new byte[0],"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        Reject(delegate {Updates.VerifyInstaller(new byte[]{1},digest);},"mismatched downloads are rejected");
         p=new Preferences {CheckForUpdates=false,IncludePreviewUpdates=false,LastUpdateCheckUtc=updateNow.ToString("o"),LastNotifiedVersion="2.9.0"};Store.Save(p);loaded=Store.Load();
         Assert(!loaded.CheckForUpdates && !loaded.IncludePreviewUpdates && loaded.LastNotifiedVersion=="2.9.0" && loaded.LastUpdateCheckUtc==p.LastUpdateCheckUtc,"update choices and notification cache persist across upgrades");
         Console.WriteLine("All "+Count+" tests passed.");return 0;
